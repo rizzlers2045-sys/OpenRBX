@@ -1,0 +1,602 @@
+diff --git a/3rdparty/CMakeLists.txt b/3rdparty/CMakeLists.txt
+index dd9663f0..c71ba007 100644
+--- a/3rdparty/CMakeLists.txt
++++ b/3rdparty/CMakeLists.txt
+@@ -5,11 +5,17 @@ else()
+   set(OPENRBX_HOST_COMPILER_OPTIONS -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+   set(OPENRBX_TARGET_COMPILER_OPTIONS -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER})
+ endif()
++if (IOS)
++  set(OPENRBX_TARGET_COMPILER_OPTIONS
++    -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64
++    -DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
++    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY)
++endif()
+ if (EMSCRIPTEN)
+   list(APPEND OPENRBX_TARGET_COMPILER_OPTIONS -DCMAKE_C_FLAGS=-pthread)
+ endif()
+ 
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT IOS)
+   set(OPENRBX_QTBASE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/qtbase")
+   set(OPENRBX_QTBASE_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/qtbase-build")
+   set(OPENRBX_QTBASE_PREFIX "${OPENRBX_QTBASE_BINARY_DIR}/install")
+@@ -142,6 +148,8 @@ if (EMSCRIPTEN)
+   foreach(option ALSOFT_BACKEND_SDL3 ALSOFT_REQUIRE_SDL3)
+     set(${option} ON CACHE BOOL "" FORCE)
+   endforeach()
++elseif (IOS)
++  set(LIBTYPE STATIC)
+ elseif (NOT WIN32)
+   foreach(option ALSOFT_BACKEND_OSS ALSOFT_BACKEND_JACK ALSOFT_BACKEND_PORTAUDIO ALSOFT_BACKEND_SNDIO
+                  ALSOFT_BACKEND_SOLARIS)
+@@ -724,7 +732,8 @@ if (NOT EMSCRIPTEN AND NOT EXISTS "${OPENRBX_CURL_PREFIX}/lib/cmake/CURL/CURLCon
+             -DCMAKE_BUILD_TYPE=Release
+             -DCMAKE_INSTALL_PREFIX=${OPENRBX_CURL_PREFIX}
+             -DCMAKE_INSTALL_LIBDIR=lib
+-            -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
++            ${OPENRBX_TARGET_COMPILER_OPTIONS}
++            -DCMAKE_FIND_ROOT_PATH=${OPENRBX_MBEDTLS_PREFIX}
+             -DCMAKE_DISABLE_FIND_PACKAGE_Perl=ON
+             -DBUILD_SHARED_LIBS=OFF
+             -DBUILD_STATIC_LIBS=ON
+@@ -766,7 +775,7 @@ endif()
+ set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL ON)
+ find_package(MbedTLS REQUIRED CONFIG PATHS "${OPENRBX_MBEDTLS_PREFIX}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+ if (NOT EMSCRIPTEN)
+-  find_package(CURL REQUIRED CONFIG PATHS "${OPENRBX_CURL_PREFIX}" NO_DEFAULT_PATH)
++  find_package(CURL REQUIRED CONFIG PATHS "${OPENRBX_CURL_PREFIX}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+ endif()
+ set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL OFF)
+ 
+@@ -841,6 +850,7 @@ if (NOT EMSCRIPTEN)
+   target_include_directories(vma INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/VulkanMemoryAllocator/include")
+   target_link_libraries(vma INTERFACE vulkan_headers)
+ 
++  if (NOT IOS)
+   set(OPENRBX_LLVM_BINARY_DIR "${CMAKE_BINARY_DIR}/3rdparty/llvm-build/build")
+   set(OPENRBX_LLVM_PREFIX "${CMAKE_BINARY_DIR}/3rdparty/llvm-build/install")
+   set(OPENRBX_LLVM_CONFIG "${OPENRBX_LLVM_PREFIX}/bin/llvm-config${CMAKE_EXECUTABLE_SUFFIX}")
+@@ -1006,10 +1016,11 @@ if (NOT EMSCRIPTEN)
+   if (WIN32)
+     set_target_properties(lavapipe PROPERTIES IMPORTED_IMPLIB "${OPENRBX_MESA_PREFIX}/lib/vulkan_lvp.lib")
+   endif()
++  endif()
+ endif()
+ 
+ if (NOT WIN32)
+-  if (EMSCRIPTEN)
++  if (EMSCRIPTEN OR IOS)
+     set(OPENRBX_OGRE_LINUX_DEFINITIONS NDEBUG ZZIP_OMIT_CONFIG_H _LARGEFILE64_SOURCE)
+     set(OPENRBX_OGRE_LIBRARY_TYPE STATIC)
+   else()
+@@ -1051,7 +1062,7 @@ if (NOT WIN32)
+     "${OGRE}/OgreMain/src/GLX/OgreTimer.cpp"
+     "${OGRE}/OgreMain/src/OgreSearchOps.cpp"
+   )
+-  if (NOT EMSCRIPTEN)
++  if (NOT EMSCRIPTEN AND NOT IOS)
+     list(APPEND OPENRBX_OGREMAIN_LINUX_SOURCES
+       "${OGRE}/OgreMain/src/GLX/OgreConfigDialog.cpp"
+       "${OGRE}/OgreMain/src/GLX/OgreErrorDialog.cpp"
+@@ -1066,7 +1077,7 @@ if (NOT WIN32)
+   )
+   target_compile_definitions(rgmain PRIVATE ${OPENRBX_OGRE_LINUX_DEFINITIONS} OGRE_NONCLIENT_BUILD FREEIMAGE_LIB)
+   target_link_libraries(rgmain PRIVATE zziplib zlib freetype freeimage)
+-  if (NOT EMSCRIPTEN)
++  if (NOT EMSCRIPTEN AND NOT IOS)
+     target_link_libraries(rgmain PRIVATE X11::X11 X11::Xt X11::Xaw ${CMAKE_DL_LIBS})
+     target_link_options(rgmain PRIVATE "LINKER:--exclude-libs,ALL")
+   endif()
+diff --git a/3rdparty/ogrenew/OgreMain/include/OgrePlatform.h b/3rdparty/ogrenew/OgreMain/include/OgrePlatform.h
+index 74b3d76c..cf380797 100644
+--- a/3rdparty/ogrenew/OgreMain/include/OgrePlatform.h
++++ b/3rdparty/ogrenew/OgreMain/include/OgrePlatform.h
+@@ -87,7 +87,7 @@ namespace Ogre {
+ #if defined( __WIN32__ ) || defined( _WIN32 )
+ #   define OGRE_PLATFORM OGRE_PLATFORM_WIN32
+ 
+-#elif defined( __APPLE_CC__)
++#elif defined( __APPLE_CC__) && !defined(OPENRBX_IOS)
+ #   define OGRE_PLATFORM OGRE_PLATFORM_APPLE
+ 
+ #else
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 47c2ba7f..818d099f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -8,6 +8,10 @@ include(CheckCXXSourceCompiles)
+ include(CMakeDependentOption)
+ include(CMakePushCheckState)
+ 
++if (IOS)
++  add_compile_definitions(OPENRBX_IOS)
++endif()
++
+ if (EMSCRIPTEN)
+   add_compile_options(-pthread -fwasm-exceptions)
+   add_link_options(-pthread -fwasm-exceptions)
+@@ -77,7 +81,7 @@ set(OPENRBX_RUNTIME_FILES
+ if (NOT WIN32)
+   set(THREADS_PREFER_PTHREAD_FLAG ON)
+   find_package(Threads REQUIRED)
+-  if (NOT EMSCRIPTEN)
++  if (NOT EMSCRIPTEN AND NOT IOS)
+     find_package(X11 REQUIRED)
+   endif()
+ endif()
+@@ -94,7 +98,7 @@ add_custom_target(runtime_files DEPENDS ${OPENRBX_RUNTIME_OUTPUTS})
+ 
+ add_subdirectory(3rdparty)
+ 
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT IOS)
+   find_package(Qt6 REQUIRED COMPONENTS Widgets Core5Compat)
+ 
+   file(GLOB OPENRBX_SCINTILLA_SOURCES
+@@ -605,6 +609,9 @@ add_library(platform STATIC
+   Client/Platform/Video.cpp
+   Client/Platform/Window.cpp
+ )
++if (IOS)
++  target_sources(platform PRIVATE Client/Platform/TouchControls.cpp)
++endif()
+ openrbx_compile_defaults(platform)
+ set_target_properties(platform PROPERTIES CXX_STANDARD 23 CXX_SCAN_FOR_MODULES OFF)
+ target_include_directories(platform PUBLIC "${PROJECT_SOURCE_DIR}/Client/Platform/include")
+@@ -613,7 +620,7 @@ if (EMSCRIPTEN)
+   target_link_options(platform INTERFACE "--js-library=${PROJECT_SOURCE_DIR}/Client/Platform/Window.js")
+ endif()
+ 
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT IOS)
+   add_library(gpu_lavapipe STATIC Client/Rendering/Gpu/Vulkan/Lavapipe.cpp)
+   openrbx_compile_defaults(gpu_lavapipe)
+   set_target_properties(gpu_lavapipe PROPERTIES CXX_STANDARD 23 CXX_SCAN_FOR_MODULES OFF)
+@@ -770,6 +777,12 @@ add_library(common OBJECT
+   Client/Common/WebBrowser.cpp
+   Client/Common/Workspace.cpp
+ )
++if (IOS)
++  get_target_property(common_sources common SOURCES)
++  list(REMOVE_ITEM common_sources Client/Common/WebBrowser.cpp)
++  list(APPEND common_sources Client/Common/WebBrowserIOS.cpp)
++  set_target_properties(common PROPERTIES SOURCES "${common_sources}")
++endif()
+ openrbx_compile_defaults(common)
+ set_target_properties(common PROPERTIES CXX_STANDARD 23 CXX_SCAN_FOR_MODULES OFF)
+ target_compile_definitions(common PRIVATE ${OPENRBX_COMMON_DEFINITIONS})
+@@ -791,7 +804,7 @@ target_include_directories(common PRIVATE
+ if (WIN32)
+   target_include_directories(common PRIVATE "${OPENRBX_3RDPARTY}/webview2/include")
+   target_link_libraries(common PRIVATE platform SDL3::SDL3-static)
+-elseif (EMSCRIPTEN)
++elseif (EMSCRIPTEN OR IOS)
+   target_link_libraries(common PRIVATE platform SDL3::SDL3-static)
+ else()
+   find_package(PkgConfig REQUIRED)
+@@ -871,6 +884,20 @@ if (WIN32)
+     target_link_options(player PRIVATE "/NODEFAULTLIB:${lib}")
+   endforeach()
+   set_property(TARGET player PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
++elseif (IOS)
++  target_link_libraries(player PRIVATE
++    common platform SDL3::SDL3-static rgmain rgpar
++    ${OPENRBX_CLIENT_ENGINE_LIBRARIES} network
++    glg3d_lighting graphics3d OpenAL::OpenAL openmpt stb_vorbis CURL::libcurl Threads::Threads
++  )
++  set_target_properties(player PROPERTIES
++    MACOSX_BUNDLE TRUE
++    MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/Client/Player/ios/Info.plist.in"
++  )
++  foreach(file ${OPENRBX_RUNTIME_OUTPUTS})
++    add_custom_command(TARGET player POST_BUILD
++      COMMAND "${CMAKE_COMMAND}" -E copy "${file}" "$<TARGET_BUNDLE_DIR:player>")
++  endforeach()
+ elseif (EMSCRIPTEN)
+   target_link_libraries(player PRIVATE
+     common
+@@ -945,7 +972,7 @@ else()
+   )
+ endif()
+ 
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT IOS)
+   file(GLOB OPENRBX_STUDIO_QT_RESOURCES
+     "${PROJECT_SOURCE_DIR}/Client/Studio/res/*.bmp"
+     "${PROJECT_SOURCE_DIR}/Client/Studio/res/*.cur"
+diff --git a/Client/Common/WebBrowserIOS.cpp b/Client/Common/WebBrowserIOS.cpp
+new file mode 100644
+index 00000000..052af842
+--- /dev/null
++++ b/Client/Common/WebBrowserIOS.cpp
+@@ -0,0 +1,45 @@
++// iOS stand-in: the in-game web views are not implemented yet, so they stay empty.
++#include "WebBrowser.h"
++
++#include "External.h"
++
++#include <SDL3/SDL_misc.h>
++
++struct WebBrowser::Engine
++{
++};
++
++WebBrowser::WebBrowser(Host& host) : m_host(host) {}
++WebBrowser::~WebBrowser() = default;
++
++std::shared_ptr<CExternal> WebBrowser::Host::OnGetExternal() { return nullptr; }
++void WebBrowser::Host::OnBeforeNavigate2(const std::string&, const std::string&, bool*) {}
++
++std::string WebBrowser::quoteScriptString(const std::string& text) { return CExternalObjects::Encode(text); }
++void WebBrowser::pump() {}
++bool WebBrowser::needsPump() { return false; }
++bool WebBrowser::create(uint64_t, int, int, int, int) { return false; }
++void WebBrowser::destroy() {}
++void WebBrowser::setBounds(int, int, int, int) {}
++void WebBrowser::show(bool) {}
++void WebBrowser::navigate(const std::string& url, const std::string&) { m_locationUrl = url; }
++void WebBrowser::setHtml(const std::string&) {}
++void WebBrowser::executeScript(const std::string&) {}
++void WebBrowser::setScriptsEnabled(bool enabled) { m_scriptsEnabled = enabled; }
++void WebBrowser::installBridge() {}
++void WebBrowser::resetExternal() {}
++void WebBrowser::goBack() {}
++void WebBrowser::goForward() {}
++void WebBrowser::refresh() {}
++void WebBrowser::stop() {}
++void WebBrowser::activate(bool) {}
++void WebBrowser::setFocused(bool focused) { m_focused = focused; }
++
++WebBrowser* WebBrowser::findByParent(uint64_t) { return nullptr; }
++WebBrowser* WebBrowser::findByFocus() { return nullptr; }
++bool WebBrowser::requestsFocus(uint32_t, long) { return false; }
++void WebBrowser::hookEvents() {}
++void WebBrowser::focusRequested() {}
++void WebBrowser::forwardKey(bool, uint32_t, uint32_t, uint32_t, uint32_t, int, int, int, int) {}
++
++void WebBrowser::openExternal(const std::string& url) { SDL_OpenURL(url.c_str()); }
+diff --git a/Client/Platform/TouchControls.cpp b/Client/Platform/TouchControls.cpp
+new file mode 100644
+index 00000000..7a126c66
+--- /dev/null
++++ b/Client/Platform/TouchControls.cpp
+@@ -0,0 +1,109 @@
++#include "platform/Window.h"
++
++#include <SDL3/SDL_events.h>
++#include <SDL3/SDL_keyboard.h>
++#include <SDL3/SDL_keycode.h>
++#include <cmath>
++
++namespace RBX::Platform {
++
++namespace {
++const SDL_Scancode codes[] = {SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_SPACE};
++}
++
++void TouchControls::key(Listener& listener, int index, bool down)
++{
++	Event event;
++	event.type = down ? Event::Type::KeyDown : Event::Type::KeyUp;
++	event.scancode = codes[index];
++	event.key = SDL_GetKeyFromScancode(codes[index], SDL_KMOD_NONE, false);
++	listener.onEvent(event);
++}
++
++void TouchControls::stick(Listener& listener, float dx, float dy, float deadZone)
++{
++	const bool wanted[4] = {dy < -deadZone, dx < -deadZone, dy > deadZone, dx > deadZone};
++	for (int i = 0; i < 4; ++i) {
++		if (wanted[i] != held[i]) {
++			held[i] = wanted[i];
++			key(listener, i, wanted[i]);
++		}
++	}
++}
++
++// Bottom left: movement. Bottom right corner: jump. Elsewhere: tap to click, drag to turn the camera.
++void TouchControls::handle(
++	const SDL_TouchFingerEvent& finger, float width, float height, float scale, Listener& listener
++)
++{
++	const float x = finger.x * width;
++	const float y = finger.y * height;
++	const uint64_t id = finger.fingerID;
++	const bool down = finger.type == SDL_EVENT_FINGER_DOWN;
++	const bool up = finger.type == SDL_EVENT_FINGER_UP || finger.type == SDL_EVENT_FINGER_CANCELED;
++
++	auto mouse = [&](Event::Type type, Button button, float dx = 0.0f, float dy = 0.0f) {
++		Event event;
++		event.type = type;
++		event.button = button;
++		event.x = x;
++		event.y = y;
++		event.deltaX = dx;
++		event.deltaY = dy;
++		listener.onEvent(event);
++	};
++
++	if (down) {
++		if (!stickFinger && finger.x < 0.3f && finger.y > 0.5f) {
++			stickFinger = id;
++			stickX = x;
++			stickY = y;
++		}
++		else if (!jumpFinger && finger.x > 0.82f && finger.y > 0.7f) {
++			jumpFinger = id;
++			key(listener, 4, true);
++		}
++		else if (!lookFinger) {
++			lookFinger = id;
++			dragging = false;
++			startX = lastX = x;
++			startY = lastY = y;
++			mouse(Event::Type::Motion, Button::Other);
++		}
++		return;
++	}
++
++	if (id == stickFinger) {
++		stick(listener, up ? 0.0f : x - stickX, up ? 0.0f : y - stickY, 18.0f * scale);
++		if (up) {
++			stickFinger = 0;
++		}
++	}
++	else if (id == jumpFinger) {
++		if (up) {
++			jumpFinger = 0;
++			key(listener, 4, false);
++		}
++	}
++	else if (id == lookFinger) {
++		if (!dragging && std::hypot(x - startX, y - startY) > 10.0f * scale) {
++			dragging = true;
++			mouse(Event::Type::ButtonDown, Button::Right);
++		}
++		mouse(Event::Type::Motion, Button::Other, x - lastX, y - lastY);
++		lastX = x;
++		lastY = y;
++		if (up) {
++			if (dragging) {
++				mouse(Event::Type::ButtonUp, Button::Right);
++			}
++			else if (finger.type == SDL_EVENT_FINGER_UP) {
++				mouse(Event::Type::ButtonDown, Button::Left);
++				mouse(Event::Type::ButtonUp, Button::Left);
++			}
++			lookFinger = 0;
++		}
++	}
++}
++
++} // namespace RBX::Platform
+diff --git a/Client/Platform/Window.cpp b/Client/Platform/Window.cpp
+index 46739f2d..d597ae14 100644
+--- a/Client/Platform/Window.cpp
++++ b/Client/Platform/Window.cpp
+@@ -13,6 +13,9 @@
+ #ifndef __EMSCRIPTEN__
+ #include <SDL3/SDL_vulkan.h>
+ #endif
++#ifdef OPENRBX_IOS
++#include <SDL3/SDL_hints.h>
++#endif
+ #include <bit>
+ #include <cmath>
+ #include <cstdlib>
+@@ -162,6 +165,10 @@ Window::Window(Video& video, WindowStyle style) : video(video)
+ 	}
+ #endif
+ 
++#ifdef OPENRBX_IOS
++	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
++	flags |= SDL_WINDOW_FULLSCREEN;
++#endif
+ 	window = SDL_CreateWindow("", 640, 480, flags);
+ 	if (!window) {
+ 		throw std::runtime_error(std::string("SDL_CreateWindow: ") + SDL_GetError());
+@@ -224,6 +231,9 @@ uint64_t Window::handle() const
+ 	if (void* native = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) {
+ 		return reinterpret_cast<uintptr_t>(native);
+ 	}
++#ifdef OPENRBX_IOS
++	return reinterpret_cast<uintptr_t>(window);
++#endif
+ 	return static_cast<uint64_t>(SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0));
+ #endif
+ }
+@@ -792,6 +802,16 @@ void Window::dispatch(const SDL_Event& source)
+ 	const float scale = SDL_GetWindowPixelDensity(window);
+ 	Event event;
+ 
++#ifdef OPENRBX_IOS
++	if (source.type == SDL_EVENT_FINGER_DOWN || source.type == SDL_EVENT_FINGER_MOTION ||
++		source.type == SDL_EVENT_FINGER_UP || source.type == SDL_EVENT_FINGER_CANCELED) {
++		if (listener) {
++			touch.handle(source.tfinger, static_cast<float>(width()), static_cast<float>(height()), scale, *listener);
++		}
++		return;
++	}
++#endif
++
+ 	switch (source.type) {
+ 	case SDL_EVENT_KEY_DOWN:
+ 	case SDL_EVENT_KEY_UP:
+@@ -833,7 +853,7 @@ void Window::dispatch(const SDL_Event& source)
+ 		hover = false;
+ 		return;
+ 	case SDL_EVENT_WINDOW_FOCUS_GAINED:
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(OPENRBX_IOS)
+ 		if (fullscreenRequested && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)) {
+ 			SDL_RestoreWindow(window);
+ 			SDL_SetWindowFullscreen(window, true);
+@@ -842,7 +862,7 @@ void Window::dispatch(const SDL_Event& source)
+ 		event.type = Event::Type::FocusGained;
+ 		break;
+ 	case SDL_EVENT_WINDOW_FOCUS_LOST:
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) && !defined(OPENRBX_IOS)
+ 		if (fullscreenRequested) {
+ 			SDL_SetWindowFullscreen(window, false);
+ 			SDL_MinimizeWindow(window);
+diff --git a/Client/Platform/include/platform/Window.h b/Client/Platform/include/platform/Window.h
+index 70f44770..eebbb229 100644
+--- a/Client/Platform/include/platform/Window.h
++++ b/Client/Platform/include/platform/Window.h
+@@ -13,6 +13,7 @@
+ struct SDL_Cursor;
+ struct SDL_Window;
+ union SDL_Event;
++struct SDL_TouchFingerEvent;
+ 
+ namespace RBX::Platform {
+ 
+@@ -92,6 +93,27 @@ enum class WindowStyle : uint8_t
+ 	Utility,
+ };
+ 
++#ifdef OPENRBX_IOS
++// Turns fingers into the keyboard and mouse input the 2007 client expects.
++class TouchControls
++{
++public:
++	void handle(const SDL_TouchFingerEvent& finger, float width, float height, float scale, Listener& listener);
++
++private:
++	static void key(Listener& listener, int index, bool down);
++	void stick(Listener& listener, float dx, float dy, float deadZone);
++
++	uint64_t stickFinger = 0;
++	uint64_t jumpFinger = 0;
++	uint64_t lookFinger = 0;
++	float stickX = 0.0f, stickY = 0.0f;
++	float startX = 0.0f, startY = 0.0f, lastX = 0.0f, lastY = 0.0f;
++	bool held[4] = {};
++	bool dragging = false;
++};
++#endif
++
+ class Window
+ {
+ public:
+@@ -164,6 +186,9 @@ class Window
+ 	uint64_t surface = 0;
+ 	Gpu::Swapchain swapchainHandle;
+ 	bool hover = false;
++#ifdef OPENRBX_IOS
++	TouchControls touch;
++#endif
+ #ifdef __EMSCRIPTEN__
+ 	bool pinned = false;
+ 	bool locked = false;
+diff --git a/Client/Player/Roblox.cpp b/Client/Player/Roblox.cpp
+index 8fc41656..30cc2260 100644
+--- a/Client/Player/Roblox.cpp
++++ b/Client/Player/Roblox.cpp
+@@ -1,3 +1,8 @@
++#ifdef OPENRBX_IOS
++#include <SDL3/SDL_main.h>
++#include <cstdlib>
++#include <filesystem>
++#endif
+ #include "Roblox.h"
+ 
+ #include "AppSettings.h"
+@@ -377,11 +382,11 @@ bool CRobloxApp::initInstance(int argc, char** argv)
+ 		loadAppSettings(basePath, m_baseUrl);
+ 		postMachineConfiguration(m_baseUrl);
+ 
+-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
++#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(OPENRBX_IOS)
+ 		SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
+ #endif
+ 		m_video.reset(new RBX::Platform::Video(RBX::Platform::WindowMode::TopLevel));
+-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
++#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(OPENRBX_IOS)
+ 		WebBrowser::hookEvents();
+ #endif
+ 		m_document.reset(new CRobloxDoc(*this));
+@@ -542,6 +547,19 @@ int main(int argc, char* argv[])
+ #else
+ int main(int argc, char* argv[])
+ {
++#ifdef OPENRBX_IOS
++	// The bundle is read-only, so keep settings, saves and caches inside the app sandbox.
++	if (const char* home = std::getenv("HOME")) {
++		const std::string library = std::string(home) + "/Library/";
++		setenv("XDG_CONFIG_HOME", (library + "Preferences").c_str(), 1);
++		setenv("XDG_DATA_HOME", (library + "Application Support").c_str(), 1);
++		setenv("XDG_CACHE_HOME", (library + "Caches").c_str(), 1);
++	}
++	if (const char* base = SDL_GetBasePath()) {
++		std::error_code error;
++		std::filesystem::current_path(base, error);
++	}
++#endif
+ 	CRobloxApp app;
+ 	return app.run(argc, argv);
+ }
+diff --git a/Client/Player/ios/Info.plist.in b/Client/Player/ios/Info.plist.in
+new file mode 100644
+index 00000000..e2e444e5
+--- /dev/null
++++ b/Client/Player/ios/Info.plist.in
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0"><dict>
++  <key>CFBundleExecutable</key><string>OpenRBXPlayer</string>
++  <key>CFBundleIdentifier</key><string>com.openrbx.player</string>
++  <key>CFBundleName</key><string>OpenRBX</string>
++  <key>CFBundlePackageType</key><string>APPL</string>
++  <key>CFBundleShortVersionString</key><string>0.1</string>
++  <key>CFBundleVersion</key><string>1</string>
++  <key>LSRequiresIPhoneOS</key><true/>
++  <key>MinimumOSVersion</key><string>17.0</string>
++  <key>UILaunchScreen</key><dict/>
++  <key>UIRequiresFullScreen</key><true/>
++  <key>UIFileSharingEnabled</key><true/>
++  <key>UISupportedInterfaceOrientations</key><array>
++    <string>UIInterfaceOrientationLandscapeLeft</string>
++    <string>UIInterfaceOrientationLandscapeRight</string>
++  </array>
++</dict></plist>
+diff --git a/Client/Rendering/AppDraw/VisualEngine.cpp b/Client/Rendering/AppDraw/VisualEngine.cpp
+index 01af5173..b2f77472 100644
+--- a/Client/Rendering/AppDraw/VisualEngine.cpp
++++ b/Client/Rendering/AppDraw/VisualEngine.cpp
+@@ -28,7 +28,7 @@
+ #include <stdexcept>
+ #include <vector>
+ 
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(OPENRBX_IOS)
+ extern "C" void dllStartPlugin() noexcept;
+ #endif
+ 
+@@ -404,7 +404,7 @@ void VisualEngine::initialise(
+ 			ogrePlugin = new RBX::Render::OgrePlugin(device);
+ 			ogreRoot->installPlugin(ogrePlugin);
+ 
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) || defined(OPENRBX_IOS)
+ 			dllStartPlugin();
+ #else
+ 			try {
+diff --git a/Client/Rendering/Gpu/Vulkan/VulkanDevice.cpp b/Client/Rendering/Gpu/Vulkan/VulkanDevice.cpp
+index 46518346..f4afbabc 100644
+--- a/Client/Rendering/Gpu/Vulkan/VulkanDevice.cpp
++++ b/Client/Rendering/Gpu/Vulkan/VulkanDevice.cpp
+@@ -596,6 +596,10 @@ void VulkanDevice::createLogicalDevice()
+ 	if (presentation) {
+ 		extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+ 	}
++	// MoltenVK is a portability driver: the spec requires enabling this when offered.
++	if (hasExtension(physicalDevice, "VK_KHR_portability_subset")) {
++		extensions.push_back("VK_KHR_portability_subset");
++	}
+ 
+ 	VkPhysicalDeviceLineRasterizationFeaturesKHR lines = {
+ 		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_KHR
