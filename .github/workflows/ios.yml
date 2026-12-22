@@ -1,0 +1,39 @@
+name: iOS
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+          fetch-depth: 0
+      - name: Apply iOS changes
+        run: git apply --3way --ignore-whitespace ios.patch
+      - run: brew install ninja
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0
+      - name: Build
+        run: cmake --build build --target player
+      - name: Package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R KhronosGroup/MoltenVK -p MoltenVK-ios.tar
+          tar -xf MoltenVK-ios.tar
+          APP=$(find build -name '*.app' -type d | head -1)
+          mkdir -p "$APP/Frameworks" Payload
+          FW=$(find MoltenVK -type d -name MoltenVK.framework -path '*ios-arm64/*' | head -1)
+          cp -R "$FW" "$APP/Frameworks/"
+          cp -R "$APP" Payload/
+          zip -qry OpenRBX-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenRBX-ipa
+          path: OpenRBX-unsigned.ipa
