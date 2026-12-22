@@ -1,0 +1,33 @@
+workflows:
+  ios-native:
+    name: OpenRBX iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/build/3rdparty/slang-build/Release/bin
+    scripts:
+      - name: Apply iOS changes
+        script: git apply --ignore-whitespace ios.patch
+      - name: Configure
+        script: |
+          brew install ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0
+      - name: Build
+        script: cmake --build build --target player
+      - name: Package
+        script: |
+          curl -fLO https://github.com/KhronosGroup/MoltenVK/releases/latest/download/MoltenVK-ios.tar
+          tar -xf MoltenVK-ios.tar
+          APP=$(find build -name '*.app' -type d | head -1)
+          mkdir -p "$APP/Frameworks" Payload
+          FW=$(find MoltenVK -type d -name MoltenVK.framework -path '*ios-arm64/*' | head -1)
+          cp -R "$FW" "$APP/Frameworks/"
+          cp -R "$APP" Payload/
+          zip -qry OpenRBX-unsigned.ipa Payload
+    artifacts:
+      - OpenRBX-unsigned.ipa
